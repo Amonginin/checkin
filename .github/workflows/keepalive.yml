@@ -1,12 +1,16 @@
 name: Keep GitHub Actions Active
 
+# 背景：公开仓库如果 60 天内没有任何“仓库活动”，GitHub 会自动停掉所有 schedule 工作流。
+# 定时任务自己运行并不算活动，所以需要一个能产生提交的任务来重置计时器。
+# 每周提交一次，间隔远小于 60 天；即使某周被平台丢弃，仍有足够缓冲。
 on:
   schedule:
-    - cron: "0 1 1 * *"   # 每月1号 UTC 01:00 自动执行
+    - cron: "17 3 * * 1"   # 每周一 UTC 03:17，避开整点调度高峰
   workflow_dispatch:      # 可以手动执行一次
 
 permissions:
   contents: write
+  actions: write          # 用于重新启用被 GitHub 停掉的定时任务
 
 jobs:
   keepalive:
@@ -16,15 +20,43 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Update keepalive timestamp
+      # 兜底修复：如果 run.yml 已经因为 60 天不活跃被停用，保活任务把它重新启用。
+      # 只启用非 active 的工作流，正常状态下是空操作。
+      - name: Re-enable any disabled workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          curl -sS -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/workflows?per_page=100" \
+            | jq -r '.workflows[] | select(.state != "active") | .id' \
+            | while read -r id; do
+                [ -n "$id" ] || continue
+                curl -sS -o /dev/null -w "enable workflow $id -> HTTP %{http_code}\n" \
+                  -X PUT \
+                  -H "Authorization: Bearer $GH_TOKEN" \
+                  -H "Accept: application/vnd.github+json" \
+                  "https://api.github.com/repos/$REPO/actions/workflows/$id/enable"
+              done
+
+      - name: Write heartbeat
         run: |
           mkdir -p .github
-          echo "Last keepalive: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" > .github/keepalive.txt
+          {
+            echo "Last keepalive: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo "Run ID: ${{ github.run_id }}"
+          } > .github/keepalive.txt
 
       - name: Commit and push changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add .github/keepalive.txt
-          git commit -m "chore: keep actions active" || exit 0
-          git push
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: keep actions active"
+            git push
+          fi
