@@ -17,5 +17,6 @@ Get-Content -LiteralPath $envFile -Encoding UTF8 | ForEach-Object {
 }
 
 Set-Location $root
-node main.js
+. (Join-Path $root 'ensure-proxy.ps1')
+node --import ./proxy-bootstrap.mjs main.js
 exit $LASTEXITCODE

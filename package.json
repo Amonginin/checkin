@@ -6,6 +6,7 @@
     "browser": "node main.js --browser"
   },
   "dependencies": {
-    "playwright": "^1.65.2"
+    "playwright": "^1.65.2",
+    "undici": "^8.14.1"
   }
 }

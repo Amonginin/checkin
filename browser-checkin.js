@@ -82,6 +82,11 @@ export const browserCheckin = async ({
     ignoreDefaultArgs: ['--enable-automation'],
     args: launchArgs,
   }
+  const proxy = process.env.GLADOS_PROXY || process.env.HTTPS_PROXY || process.env.https_proxy || ''
+  if (proxy) {
+    launchOpts.proxy = { server: proxy }
+    log(`浏览器请求走代理: ${proxy}`)
+  }
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) {
     launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
   }
